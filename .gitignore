@@ -1,0 +1,18 @@
+# 環境變數（絕對不能上傳）
+.env
+.env.local
+.env.*.local
+
+# Supabase 本地開發暫存檔
+supabase/.branches
+supabase/.temp
+
+# 密碼清單（絕對不能上傳）
+password_list.csv
+*password*.csv
+*密碼*.csv
+*密碼*.xlsx
+
+# 系統檔案
+.DS_Store
+Thumbs.db

@@ -141,8 +141,14 @@ python3 -m http.server 3000
 
 | View | 說明 |
 |------|------|
-| `provider_evaluation_stats` | 托育人員評價統計（聚合資料，不含個別家長資訊） |
-| `parent_provider_assignments_view` | 家長托育人員對應關係 |
+| `provider_evaluation_stats` | 托育人員評價統計（聚合資料，不含個別家長資訊）；不直接開放 API 查詢，請改用 `get_provider_stats()` |
+
+## Functions（RPC）
+
+| Function | 說明 |
+|----------|------|
+| `get_provider_stats()` | 評價統計：管理員可看全部、托育人員只看自己（`/rest/v1/rpc/get_provider_stats`） |
+| `is_admin()` | 目前使用者是否為管理員（供 RLS policy 使用） |
 
 ---
 

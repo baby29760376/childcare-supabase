@@ -356,6 +356,13 @@ CREATE POLICY anyone_select_news
 -- 放在檔案最後，確保套用到上方建立的所有物件
 
 -- 欄位權限：托育人員 / 家長只能更新 password_changed，不能改姓名、Email 等其他欄位
+--
+-- 已知限制：password_changed 必須開放本人更新，前端改密碼流程才能標記完成。
+-- 因此使用者可以直接呼叫 API 把自己的 password_changed 設為 true，略過
+-- 「首次登入須改密碼」。影響僅限使用者自己（跳過自己的改密碼步驟），
+-- 不會取得額外權限：RLS 限定只能更新自己的資料列，欄位權限限定只能改這一欄。
+-- 若要完全由伺服器端強制，可改為由 trigger 或 SECURITY DEFINER 函式在
+-- 密碼實際變更時設定此欄，並收回此欄的 UPDATE 權限。
 REVOKE UPDATE ON public.child_care_providers FROM authenticated;
 REVOKE UPDATE ON public.parents              FROM authenticated;
 GRANT  UPDATE (password_changed) ON public.child_care_providers TO authenticated;

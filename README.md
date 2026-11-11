@@ -65,6 +65,65 @@ const SUPABASE_ANON_KEY = 'your-anon-key';
 
 ---
 
+## 本機開發
+
+在自己電腦上跑一套完整環境（本機 Supabase + 前端），不會連到正式環境。
+
+### 需求
+
+- [Node.js](https://nodejs.org) v18+（用 `npx supabase` 即可，不必全域安裝 CLI）
+- [Docker Desktop](https://www.docker.com/products/docker-desktop)（需先啟動）
+- Python 3（用來跑前端靜態伺服器）
+
+### 啟動本機 Supabase
+
+```bash
+# 第一次執行會下載 Docker image，需要幾分鐘
+npx supabase start
+
+# 重建資料庫：重新套用 migrations 並載入 seed.sql 的測試帳號
+npx supabase db reset
+
+# 查看本機 API URL、anon key、Studio 網址
+npx supabase status
+
+# 用完後關閉
+npx supabase stop
+```
+
+- API：http://127.0.0.1:54321
+- Studio（資料庫管理介面）：http://127.0.0.1:54323
+- 信件測試信箱（忘記密碼信等）：http://127.0.0.1:54324
+
+### 啟動前端
+
+前端 repository 的 `js/config.js` 在 `localhost` / `127.0.0.1` 開啟時，會自動改連本機 Supabase。
+
+```bash
+cd baby29760376.github.io
+python3 -m http.server 3000
+```
+
+接著用瀏覽器開啟 http://localhost:3000 。
+（埠號 3000 與 `config.toml` 的 `site_url` 一致；若 3000 已被佔用可改用其他埠，但忘記密碼信中的連結會指向 3000。）
+
+### 測試帳號
+
+`seed.sql` 會建立以下假帳號，**所有帳號密碼皆為 `test1234`**，僅限本機使用：
+
+| Email | 身份 | 已改密碼 | 對應托育人員 |
+|-------|------|----------|--------------|
+| `admin@example.test` | 管理員 | - | - |
+| `provider1@example.test` | 托育人員 | 是 | - |
+| `provider2@example.test` | 托育人員 | 是 | - |
+| `parent1@example.test` | 家長 | 是 | provider1 |
+| `parent2@example.test` | 家長 | 是 | provider1、provider2 |
+| `parent3@example.test` | 家長 | 否 | provider2 |
+
+`parent3` 尚未改過密碼，登入後會被導向「修改密碼」頁，可用來測試首次登入流程。測過之後執行 `npx supabase db reset` 即可還原。
+
+---
+
 ## 資料表說明
 
 | 資料表 | 說明 |

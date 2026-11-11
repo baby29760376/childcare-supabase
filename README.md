@@ -97,10 +97,11 @@ npx supabase stop
 
 ### 啟動前端
 
-前端 repository 的 `js/config.js` 在 `localhost` / `127.0.0.1` 開啟時，會自動改連本機 Supabase。
+前端不會再因為開在 localhost 就自動切換。要連本機 Supabase，請在前端 repository 將範例檔複製為 `js/config.local.js`（已被 gitignore，不會進版控）；刪除該檔即連回正式環境。
 
 ```bash
 cd baby29760376.github.io
+cp js/config.local.example.js js/config.local.js   # 連本機；刪除此檔即連正式環境
 python3 -m http.server 3000
 ```
 

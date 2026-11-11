@@ -18,7 +18,7 @@ CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 -- 管理員
 CREATE TABLE IF NOT EXISTS public.admins (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id     uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  user_id     uuid NOT NULL UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
   name        text NOT NULL,
   email       text NOT NULL,
   created_at  timestamptz NOT NULL DEFAULT timezone('utc', now())
@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS public.admins (
 -- 托育人員
 CREATE TABLE IF NOT EXISTS public.child_care_providers (
   id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id          uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  user_id          uuid NOT NULL UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
   account          text NOT NULL,
   name             text NOT NULL,
   gender           text,
@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS public.child_care_providers (
 -- 家長
 CREATE TABLE IF NOT EXISTS public.parents (
   id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-  user_id          uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
+  user_id          uuid NOT NULL UNIQUE REFERENCES auth.users(id) ON DELETE CASCADE,
   name             text NOT NULL,
   email            text NOT NULL,
   phone            text,
@@ -121,7 +121,10 @@ CREATE TABLE IF NOT EXISTS public.news (
 -- ── Views ────────────────────────────────────────────────────
 
 -- 托育人員評價統計（聚合資料，不含個別家長資訊）
-CREATE OR REPLACE VIEW public.provider_evaluation_stats AS
+-- security_invoker：以查詢者權限執行、套用 RLS；且不開放 anon / authenticated 直接查詢，
+-- 前端一律透過下方 public.get_provider_stats() 取得（管理員看全部、托育人員只看自己）
+CREATE OR REPLACE VIEW public.provider_evaluation_stats
+WITH (security_invoker = true) AS
 SELECT
   cp.id   AS provider_id,
   cp.name AS provider_name,
@@ -180,10 +183,48 @@ FROM public.child_care_providers cp
 LEFT JOIN public.evaluations e ON cp.id = e.provider_id
 GROUP BY cp.id, cp.name;
 
--- 家長托育人員對應關係 View
-CREATE OR REPLACE VIEW public.parent_provider_assignments_view AS
-SELECT id, parent_user_id, provider_id, created_at
-FROM public.parent_provider_assignments;
+REVOKE ALL ON public.provider_evaluation_stats FROM anon, authenticated;
+
+
+-- ── Functions ────────────────────────────────────────────────
+
+-- 目前使用者是否為管理員（供 RLS policy 使用）
+-- SECURITY DEFINER：略過 admins 的 RLS，避免每條 policy 重複子查詢
+CREATE OR REPLACE FUNCTION public.is_admin()
+RETURNS boolean
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT EXISTS (
+    SELECT 1 FROM public.admins WHERE user_id = (SELECT auth.uid())
+  );
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.is_admin() FROM public, anon;
+GRANT  EXECUTE ON FUNCTION public.is_admin() TO authenticated;
+
+-- 托育人員評價統計：管理員可看全部，托育人員只能看自己；家長與未登入者取得空結果
+-- 前端呼叫：GET /rest/v1/rpc/get_provider_stats（可加 ?provider_id=eq.<id> 篩選）
+CREATE OR REPLACE FUNCTION public.get_provider_stats()
+RETURNS SETOF public.provider_evaluation_stats
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT s.*
+  FROM public.provider_evaluation_stats s
+  WHERE public.is_admin()
+     OR s.provider_id IN (
+       SELECT cp.id FROM public.child_care_providers cp
+       WHERE cp.user_id = (SELECT auth.uid())
+     );
+$$;
+
+REVOKE EXECUTE ON FUNCTION public.get_provider_stats() FROM public, anon;
+GRANT  EXECUTE ON FUNCTION public.get_provider_stats() TO authenticated;
 
 
 -- ── Row Level Security ───────────────────────────────────────
@@ -196,75 +237,85 @@ ALTER TABLE public.evaluations               ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.parent_comments           ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.news                      ENABLE ROW LEVEL SECURITY;
 
+-- 註：policy 中一律寫 (SELECT auth.uid())，讓 Postgres 每次查詢只計算一次
+
 
 -- admins
 CREATE POLICY admins_select_own
   ON public.admins FOR SELECT TO authenticated
-  USING (auth.uid() = user_id);
+  USING (user_id = (SELECT auth.uid()));
 
 -- child_care_providers
 CREATE POLICY providers_select_own
   ON public.child_care_providers FOR SELECT TO authenticated
-  USING (user_id = auth.uid());
+  USING (user_id = (SELECT auth.uid()));
 
 CREATE POLICY parents_select_assigned_providers
   ON public.child_care_providers FOR SELECT TO authenticated
   USING (
-    EXISTS (SELECT 1 FROM public.parents WHERE parents.user_id = auth.uid())
+    EXISTS (SELECT 1 FROM public.parents WHERE parents.user_id = (SELECT auth.uid()))
     AND id IN (
       SELECT provider_id FROM public.parent_provider_assignments
-      WHERE parent_user_id = auth.uid()
+      WHERE parent_user_id = (SELECT auth.uid())
     )
   );
 
 CREATE POLICY admins_select_all_providers
   ON public.child_care_providers FOR SELECT TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.admins WHERE admins.user_id = auth.uid()));
+  USING ((SELECT public.is_admin()));
 
+-- 托育人員只能更新自己的資料列；可更新的欄位由下方欄位權限限制為 password_changed
 CREATE POLICY providers_update_password_changed
   ON public.child_care_providers FOR UPDATE TO authenticated
-  USING (auth.uid() = user_id)
-  WITH CHECK (auth.uid() = user_id);
+  USING (user_id = (SELECT auth.uid()))
+  WITH CHECK (user_id = (SELECT auth.uid()));
 
 -- parents
 CREATE POLICY parents_select_own
   ON public.parents FOR SELECT TO authenticated
-  USING (auth.uid() = user_id);
+  USING (user_id = (SELECT auth.uid()));
 
 CREATE POLICY admins_select_all_parents
   ON public.parents FOR SELECT TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.admins WHERE admins.user_id = auth.uid()));
+  USING ((SELECT public.is_admin()));
 
+-- 家長只能更新自己的資料列；可更新的欄位由下方欄位權限限制為 password_changed
 CREATE POLICY parents_update_password_changed
   ON public.parents FOR UPDATE TO authenticated
-  USING (auth.uid() = user_id)
-  WITH CHECK (auth.uid() = user_id);
+  USING (user_id = (SELECT auth.uid()))
+  WITH CHECK (user_id = (SELECT auth.uid()));
 
 -- parent_provider_assignments
 CREATE POLICY parents_select_own_assignments
   ON public.parent_provider_assignments FOR SELECT TO authenticated
-  USING (parent_user_id = auth.uid());
+  USING (parent_user_id = (SELECT auth.uid()));
 
 CREATE POLICY admins_select_all_assignments
   ON public.parent_provider_assignments FOR SELECT TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.admins WHERE admins.user_id = auth.uid()));
+  USING ((SELECT public.is_admin()));
 
 -- evaluations
 CREATE POLICY parents_select_own_evaluations
   ON public.evaluations FOR SELECT TO authenticated
-  USING (auth.uid() = parent_user_id);
+  USING (parent_user_id = (SELECT auth.uid()));
 
 CREATE POLICY admins_select_all_evaluations
   ON public.evaluations FOR SELECT TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.admins WHERE admins.user_id = auth.uid()));
+  USING ((SELECT public.is_admin()));
 
+-- 家長須已變更過初始密碼，且只能評價被分配的托育人員
 CREATE POLICY parents_insert_evaluation_once
   ON public.evaluations FOR INSERT TO authenticated
   WITH CHECK (
-    parent_user_id = auth.uid()
+    parent_user_id = (SELECT auth.uid())
+    AND EXISTS (
+      SELECT 1 FROM public.parents p
+      WHERE p.user_id = (SELECT auth.uid())
+      AND p.password_changed
+    )
     AND EXISTS (
       SELECT 1 FROM public.parent_provider_assignments ppa
-      WHERE ppa.parent_user_id = auth.uid()
+      WHERE ppa.parent_user_id = (SELECT auth.uid())
       AND ppa.provider_id = evaluations.provider_id
     )
   );
@@ -272,19 +323,25 @@ CREATE POLICY parents_insert_evaluation_once
 -- parent_comments
 CREATE POLICY parents_select_own_comments
   ON public.parent_comments FOR SELECT TO authenticated
-  USING (parent_user_id = auth.uid());
+  USING (parent_user_id = (SELECT auth.uid()));
 
 CREATE POLICY admins_select_all_comments
   ON public.parent_comments FOR SELECT TO authenticated
-  USING (EXISTS (SELECT 1 FROM public.admins WHERE admins.user_id = auth.uid()));
+  USING ((SELECT public.is_admin()));
 
+-- 家長須已變更過初始密碼，且只能留言給被分配的托育人員
 CREATE POLICY parents_insert_comment_once
   ON public.parent_comments FOR INSERT TO authenticated
   WITH CHECK (
-    parent_user_id = auth.uid()
+    parent_user_id = (SELECT auth.uid())
+    AND EXISTS (
+      SELECT 1 FROM public.parents p
+      WHERE p.user_id = (SELECT auth.uid())
+      AND p.password_changed
+    )
     AND EXISTS (
       SELECT 1 FROM public.parent_provider_assignments ppa
-      WHERE ppa.parent_user_id = auth.uid()
+      WHERE ppa.parent_user_id = (SELECT auth.uid())
       AND ppa.provider_id = parent_comments.provider_id
     )
   );
@@ -293,3 +350,25 @@ CREATE POLICY parents_insert_comment_once
 CREATE POLICY anyone_select_news
   ON public.news FOR SELECT TO public
   USING (true);
+
+
+-- ── 權限（GRANT / REVOKE）────────────────────────────────────
+-- 放在檔案最後，確保套用到上方建立的所有物件
+
+-- 欄位權限：托育人員 / 家長只能更新 password_changed，不能改姓名、Email 等其他欄位
+REVOKE UPDATE ON public.child_care_providers FROM authenticated;
+REVOKE UPDATE ON public.parents              FROM authenticated;
+GRANT  UPDATE (password_changed) ON public.child_care_providers TO authenticated;
+GRANT  UPDATE (password_changed) ON public.parents              TO authenticated;
+
+-- 未登入（anon）只能讀取最新消息
+REVOKE ALL ON ALL TABLES    IN SCHEMA public FROM anon;
+REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM anon;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA public FROM anon;
+GRANT SELECT ON public.news TO anon;
+
+-- 之後新建的資料表 / 序列 / 函式也不自動開放給 anon
+-- 註：函式預設仍會授權 EXECUTE 給 PUBLIC（含 anon），新增函式時請自行 REVOKE ... FROM public
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES    FROM anon;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon;

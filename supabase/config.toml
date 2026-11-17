@@ -17,7 +17,7 @@ major_version = 15
 enabled = true
 port = 54323
 
-[inbucket]
+[local_smtp]
 enabled = true
 port = 54324
 
@@ -35,6 +35,7 @@ refresh_token_reuse_interval = 10
 enable_signup = false
 
 [auth.email]
-enable_signup = false
+# 啟用 email 登入（註冊仍由 [auth] enable_signup = false 關閉）
+enabled = true
 double_confirm_changes = true
 enable_confirmations = false

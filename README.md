@@ -1,26 +1,40 @@
-# 托育人員鼓勵機制試辦計畫 - Supabase 後端
+# 數位評價回饋機制（後端）
 
-新北市三重區居家托育服務中心
+版本：**v1.0.0**（變更歷程見 [CHANGELOG.md](CHANGELOG.md)）
+授權：[MIT](LICENSE)　著作權人：新北市政府青年局
+
+讓家長對居家托育人員給予正向評價與回饋的系統。本系統源自新北市三重區居家托育服務中心的「托育人員鼓勵機制試辦計畫」（2026 年試辦），試辦結束後整理為公開程式，供其他單位取用。
 
 ## 專案說明
 
-本 repository 包含系統的 Supabase 後端設定，包括：
+本 repository 是系統的 Supabase 後端設定，包括：
 - 資料表結構（Schema）
-- Row Level Security（RLS）政策
-- Views（統計查詢）
+- Row Level Security（RLS）政策與欄位權限
+- 統計用的 View 與 RPC 函式
+- 本機開發用的設定與測試資料
 
-前端程式碼請參考：[前端 Repository](https://github.com/baby29760376/baby29760376.github.io)
+前端程式碼與系統功能、各身分（管理員、托育人員、家長）的操作流程，請見[前端 repository](https://github.com/baby29760376/baby29760376.github.io)。
+
+### 權限設計
+
+- 未登入者只能讀取「最新消息」（`news`），其餘資料都要登入。
+- 登入後依帳號所在的資料表判斷身分：`admins`、`child_care_providers`、`parents`。
+- 家長只能讀寫自己的評價與留言，且只能評價被分配到的托育人員；每位托育人員限評價一次、留言一次，送出後不能修改。
+- 托育人員只能透過 `get_provider_stats()` 看到自己的彙總統計，看不到個別家長的評價。
+- 管理員可讀取所有資料，但帳號、對應關係與最新消息的新增修改，目前都在 Supabase Dashboard 進行。
 
 ---
 
 ## 資料夾結構
 
 ```
-supabase/
-├── config.toml          # 本地開發設定
-├── migrations/
-│   └── 20240101_init.sql  # 完整 Schema + RLS 政策
-└── seed.sql             # 範例假資料（本地開發用）
+├── supabase/
+│   ├── config.toml            # 本機開發設定（只影響本機，不套用到雲端專案）
+│   ├── migrations/
+│   │   └── 20240101_init.sql  # 完整 Schema、RLS 政策、View 與 RPC 函式
+│   └── seed.sql               # 本機測試用假資料與測試帳號
+├── CHANGELOG.md
+└── LICENSE
 ```
 
 ---
@@ -51,13 +65,9 @@ npm install -g supabase
 supabase/migrations/20240101_init.sql
 ```
 
-**4. 設定前端環境變數**
+**4. 設定前端**
 
-在前端的 `js/config.js` 填入你的 Supabase 專案資訊：
-```javascript
-const SUPABASE_URL = 'https://your-project.supabase.co';
-const SUPABASE_ANON_KEY = 'your-anon-key';
-```
+在前端 repository 的 `js/config.js` 填入 Supabase 專案的 URL 與 anon key，再部署到 GitHub Pages。詳細步驟見[前端 README 的「部署」](https://github.com/baby29760376/baby29760376.github.io#部署)。
 
 **5. 建立使用者**
 
@@ -158,11 +168,10 @@ npx supabase stop
 
 ### 啟動前端
 
-前端不會再因為開在 localhost 就自動切換。要連本機 Supabase，請在前端 repository 將範例檔複製為 `js/config.local.js`（已被 gitignore，不會進版控）；刪除該檔即連回正式環境。
+依[前端 README 的「本機開發」](https://github.com/baby29760376/baby29760376.github.io#本機開發)建立 `js/config.local.js`（填入上面 `npx supabase status` 顯示的 API URL 與 anon key），再啟動靜態伺服器：
 
 ```bash
 cd baby29760376.github.io
-cp js/config.local.example.js js/config.local.js   # 連本機；刪除此檔即連正式環境
 python3 -m http.server 3000
 ```
 
@@ -218,3 +227,34 @@ python3 -m http.server 3000
 - `seed.sql` 僅含範例假資料，**不含任何真實個資**
 - 真實使用者資料請透過 Supabase Dashboard 手動建立
 - Supabase API Key 請勿提交至 repository
+
+---
+
+## 維護
+
+- **維護單位**：新北市政府青年局
+- **技術維護**：韋恩
+- **問題回報**：請在本 repository 的 [GitHub Issues](https://github.com/baby29760376/childcare-supabase/issues) 開 issue；涉及資安的問題請勿公開張貼細節，改以 Email 聯絡維護單位。
+
+### 版本與變更紀錄
+
+- 版本號採[語意化版本](https://semver.org/lang/zh-TW/)（`主版號.次版號.修訂號`）。
+- 每次發布在 [CHANGELOG.md](CHANGELOG.md) 記錄變更，並在 git 打上對應的 tag（例如 `v1.0.0`）。
+- 前端與後端版本號同步。
+
+### 修改資料庫結構
+
+- 目前所有結構都在 `supabase/migrations/20240101_init.sql`。之後的修改請新增一個 migration 檔（`npx supabase migration new <名稱>`），不要直接改已部署過的檔案。
+- 新增資料表後，記得開啟 RLS 並加上政策；新增函式後，依上方「新增函式時要自行收回權限」收回 `PUBLIC` 的執行權。
+- 修改後在本機執行 `npx supabase db reset`，並用 `npx supabase db advisors --type security` 確認沒有安全性警告。
+
+### 工具更新
+
+- Supabase CLI 以 `npx supabase` 執行，會使用最新版本；若 `config.toml` 因 CLI 改版出現不相容，依 CLI 的錯誤訊息調整（本專案曾因 CLI 3.x 調整過 `[local_smtp]` 與 `[auth.email]`）。
+- 雲端的 Supabase 平台由 Supabase 負責更新，請留意 Dashboard 的升級通知與 Security Advisor。
+
+---
+
+## 授權
+
+本專案以 [MIT License](LICENSE) 授權，著作權人為新北市政府青年局。

@@ -233,7 +233,7 @@ python3 -m http.server 3000
 ## 維護
 
 - **維護單位**：新北市政府青年局
-- **技術維護**：韋恩
+- **技術維護**：蔡瑋恩 (nelidatsai@gmail.com)
 - **問題回報**：請在本 repository 的 [GitHub Issues](https://github.com/baby29760376/childcare-supabase/issues) 開 issue；涉及資安的問題請勿公開張貼細節，改以 Email 聯絡維護單位。
 
 ### 版本與變更紀錄

@@ -157,3 +157,9 @@ python3 -m http.server 3000
 - `seed.sql` 僅含範例假資料，**不含任何真實個資**
 - 真實使用者資料請透過 Supabase Dashboard 手動建立
 - Supabase API Key 請勿提交至 repository
+---
+
+## 維護
+
+- **維護單位**：新北市政府青年局
+- **技術維護**：蔡瑋恩 (nelidatsai@gmail.com)
